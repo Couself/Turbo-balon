@@ -1,0 +1,85 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Turbo Balón</title>
+<style>
+body{margin:0;overflow:hidden;background:#14213d;color:#fff;font:16px system-ui,sans-serif;touch-action:none}
+#hud{position:fixed;top:12px;width:100%;text-align:center;font-size:28px;font-weight:800}
+#boost{position:fixed;right:16px;bottom:16px;font-size:36px;font-weight:800;color:#ffd166}
+#menu{position:fixed;inset:0;display:grid;place-content:center;gap:10px;background:#14213d;text-align:center}
+input,button{font:inherit;padding:10px;border-radius:6px;border:0}
+#pad{position:fixed;bottom:70px;width:100%;display:none;justify-content:space-between}
+#pad button{width:58px;height:58px;margin:3px;opacity:.7;user-select:none}
+@media(pointer:coarse){#pad{display:flex}}
+</style>
+<div id="hud"></div><div id="boost"></div>
+<div id="pad"><div><button data-k="KeyA">◀</button><button data-k="KeyD">▶</button></div><div><button data-k="KeyS">▼</button><button data-k="KeyW">▲</button><button data-k="Space">Salto</button><button data-k="ShiftLeft">Turbo</button></div></div>
+<div id="menu"><h1>Turbo Balón</h1><input id="name" placeholder="Tu nombre" maxlength="12"><input id="room" placeholder="Sala (vacío = pública)" maxlength="20"><button id="play">Jugar</button><small>WASD o flechas, espacio para saltar, Shift para turbo</small></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $ = i => document.getElementById(i), T = THREE, COL = [0x2ec4ff, 0xff7a29];
+const scene = new T.Scene(), cam = new T.PerspectiveCamera(70, 1, 0.1, 500), ren = new T.WebGLRenderer({ antialias: true });
+document.body.prepend(ren.domElement);
+const resize = () => { ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); };
+onresize = resize; resize();
+scene.add(new T.HemisphereLight(0xffffff, 0x334466, 1));
+function box(w, h, d, c, x, y, z, parent = scene, o = 1) {
+  const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshLambertMaterial({ color: c, transparent: o < 1, opacity: o }));
+  m.position.set(x, y, z); parent.add(m); return m;
+}
+box(60, 1, 90, 0x2a9d5c, 0, -0.5, 0); box(60, 0.05, 0.5, 0xffffff, 0, 0.03, 0);
+for (const s of [-1, 1]) {
+  box(0.5, 4, 90, 0x8899bb, s * 30.2, 2, 0, scene, 0.35);
+  const c = COL[s < 0 ? 0 : 1];
+  for (const x of [-1, 1]) { box(20, 4, 0.5, c, x * 20, 2, s * 45.2, scene, 0.35); box(0.6, 8, 0.6, c, x * 10, 4, s * 45); }
+  box(20.6, 0.6, 0.6, c, 0, 8, s * 45); box(20, 8, 0.3, c, 0, 4, s * 50, scene, 0.3);
+}
+const ball = new T.Mesh(new T.IcosahedronGeometry(2, 1), new T.MeshLambertMaterial({ color: 0xffffff, flatShading: true }));
+scene.add(ball);
+function makeCar(team) {
+  const g = new T.Group();
+  box(2.2, 0.8, 3.6, COL[team], 0, 0.8, 0, g); box(1.8, 0.7, 1.6, 0x14213d, 0, 1.5, -0.4, g);
+  for (const x of [-1.2, 1.2]) for (const z of [-1.2, 1.2]) box(0.5, 0.9, 0.9, 0x111111, x, 0.45, z, g);
+  scene.add(g); return g;
+}
+const keys = {}, cars = new Map(); let ws, state, me;
+const alias = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', ShiftRight: 'ShiftLeft' };
+function set(code, v) { keys[alias[code] || code] = v; }
+addEventListener('keydown', e => { if (e.target.tagName !== 'INPUT') { set(e.code, 1); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); } });
+addEventListener('keyup', e => set(e.code, 0));
+addEventListener('blur', () => Object.keys(keys).forEach(k => keys[k] = 0));
+document.querySelectorAll('#pad button').forEach(b => {
+  b.onpointerdown = () => set(b.dataset.k, 1);
+  b.onpointerup = b.onpointercancel = b.onpointerleave = () => set(b.dataset.k, 0);
+});
+$('play').onclick = () => {
+  $('play').blur();
+  const q = new URLSearchParams({ nombre: $('name').value, sala: $('room').value });
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/?' + q);
+  ws.onmessage = e => { const d = JSON.parse(e.data); if (d.id) { me = d.id; $('menu').style.display = 'none'; } else state = d; };
+  ws.onclose = e => { $('menu').style.display = 'grid'; $('hud').textContent = ''; state = null; alert(e.code === 4000 ? 'Sala llena. Prueba con otra.' : 'Conexión perdida. Pulsa Jugar para volver.'); };
+};
+setInterval(() => ws && ws.readyState === 1 && ws.send(JSON.stringify({ gas: (keys.KeyW | 0) - (keys.KeyS | 0), steer: (keys.KeyD | 0) - (keys.KeyA | 0), boost: keys.ShiftLeft, jump: keys.Space })), 33);
+const v = new T.Vector3();
+cam.position.set(0, 30, -60); cam.lookAt(0, 0, 0);
+(function draw() {
+  requestAnimationFrame(draw);
+  if (state) {
+    ball.position.lerp(v.set(state.b.x, state.b.y, state.b.z), 0.5);
+    ball.rotation.x += state.b.vz * 0.008; ball.rotation.z -= state.b.vx * 0.008;
+    const seen = new Set();
+    for (const p of state.p) {
+      seen.add(p.id);
+      let c = cars.get(p.id); if (!c) cars.set(p.id, c = makeCar(p.team));
+      c.position.lerp(v.set(p.x, p.y, p.z), 0.5); c.rotation.y = p.a;
+      if (p.id === me) {
+        const dir = v.set(ball.position.x - c.position.x, 0, ball.position.z - c.position.z).normalize();
+        cam.position.lerp(new T.Vector3(c.position.x - dir.x * 13, c.position.y + 7, c.position.z - dir.z * 13), 0.1);
+        cam.lookAt(c.position.x + dir.x * 8, 2 + ball.position.y * 0.3, c.position.z + dir.z * 8);
+        $('boost').textContent = 'Turbo ' + Math.round(p.boost);
+      }
+    }
+    cars.forEach((c, id) => { if (!seen.has(id)) { scene.remove(c); cars.delete(id); } });
+    const t = Math.ceil(state.t);
+    $('hud').textContent = `Azul ${state.s[0]}   ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}   ${state.s[1]} Naranja` + (state.g ? (t ? '  ¡Gol!' : '  Final') : '');
+  }
+  ren.render(scene, cam);
+})();
+</script></html>
