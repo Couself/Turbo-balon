@@ -60,30 +60,56 @@ function step(r) {
   if (!mouth && Math.abs(b.z) > L - BR) { b.z = Math.sign(b.z) * (L - BR); b.vz *= -0.8; }
   if (Math.abs(b.z) > L + BR) { r.score[b.z > 0 ? 0 : 1]++; r.pause = 3; }
 }
+function addPlayer(r, o) {
+  const id = nextId++, ps = [...r.players.values()], blue = ps.filter(p => !p.team).length;
+  const p = { id, team: blue <= ps.length - blue ? 0 : 1, input: { gas: 0, steer: 0 }, ...o };
+  spawn(p, ps.filter(q => q.team === p.team).length); r.players.set(id, p); return p;
+}
+function think(r) {
+  const b = r.ball, bots = [...r.players.values()].filter(p => p.bot);
+  for (const p of bots) {
+    const dir = p.team ? -1 : 1, dist = o => Math.hypot(b.x - o.x, b.z - o.z);
+    const gx = -b.x, gz = dir * L - b.z, g = Math.hypot(gx, gz) || 1;
+    let tx = b.x - gx / g * 1.5, tz = b.z - gz / g * 1.5;
+    if (bots.some(o => o !== p && o.team === p.team && dist(o) < dist(p))) { tx = b.x / 2; tz = (b.z - dir * L) / 2; }
+    else if ((b.z - p.z) * dir < 0) { tz -= dir * 7; tx += p.x < b.x ? -5 : 5; }
+    const want = Math.atan2(tx - p.x, tz - p.z), diff = Math.atan2(Math.sin(want - p.a), Math.cos(want - p.a));
+    p.input = { gas: 0.75, steer: clamp(-diff * 2, -1, 1), boost: Math.abs(diff) < 0.15 && dist(p) > 25, jump: b.y > 4 && dist(p) < 5 };
+  }
+}
+const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 wss.on('connection', (ws, req) => {
-  const q = new URL(req.url, 'http://x').searchParams;
-  const code = (q.get('sala') || 'publica').slice(0, 20);
-  let r = rooms.get(code);
-  if (!r) { r = { players: new Map(), score: [0, 0], time: 300, pause: 0 }; kickoff(r); rooms.set(code, r); }
+  ws.on('error', () => {});
+  const q = new URL(req.url, 'http://x').searchParams, mode = q.get('modo');
+  const num = (k, max) => clamp(parseInt(q.get(k)) || 0, 0, max);
+  let code = (q.get('codigo') || '').toUpperCase().slice(0, 5), r;
+  if (mode === 'unir') {
+    r = rooms.get(code);
+    if (!r || r.bots) return ws.close(4001, 'no existe');
+  } else {
+    do code = Array.from({ length: 5 }, () => ABC[Math.random() * ABC.length | 0]).join(''); while (rooms.has(code));
+    r = { players: new Map(), score: [0, 0], time: 300, pause: 0, bots: mode === 'bots' }; kickoff(r); rooms.set(code, r);
+  }
   if (r.players.size >= 6) return ws.close(4000, 'llena');
-  const id = nextId++, blue = [...r.players.values()].filter(p => !p.team).length;
-  const p = { id, ws, name: (q.get('nombre') || 'Piloto').slice(0, 12), team: blue <= r.players.size - blue ? 0 : 1, input: { gas: 0, steer: 0 } };
-  spawn(p, [...r.players.values()].filter(o => o.team === p.team).length); r.players.set(id, p);
-  ws.send(JSON.stringify({ id }));
+  const p = addPlayer(r, { ws, name: (q.get('nombre') || 'Piloto').slice(0, 12), c: num('color', 5), m: num('modelo', 2) });
+  if (r.bots) {
+    for (let i = 1; i < (num('n', 3) || 1) * 2; i++) addPlayer(r, { bot: true, name: 'Bot ' + i, c: i % 6, m: i % 3 });
+    kickoff(r);
+  }
+  ws.send(JSON.stringify({ id: p.id, code, bots: r.bots }));
   ws.on('message', m => {
     try { const k = JSON.parse(m); p.input = { gas: clamp(+k.gas || 0, -1, 1), steer: clamp(+k.steer || 0, -1, 1), boost: !!k.boost, jump: !!k.jump }; } catch {}
   });
-  ws.on('error', () => {});
-  ws.on('close', () => { r.players.delete(id); if (!r.players.size) rooms.delete(code); });
+  ws.on('close', () => { r.players.delete(p.id); if (![...r.players.values()].some(o => o.ws)) rooms.delete(code); });
 });
 let tick = 0;
 setInterval(() => {
   tick++;
   for (const r of rooms.values()) {
-    step(r);
+    think(r); step(r);
     if (tick % 2) continue;
-    const msg = JSON.stringify({ b: r.ball, s: r.score, t: r.time, g: r.pause > 0, p: [...r.players.values()].map(({ id, name, team, x, y, z, a, boost }) => ({ id, name, team, x, y, z, a, boost })) });
-    r.players.forEach(p => p.ws.readyState === 1 && p.ws.send(msg));
+    const msg = JSON.stringify({ b: r.ball, s: r.score, t: r.time, g: r.pause > 0, p: [...r.players.values()].map(({ id, name, team, c, m, x, y, z, a, boost }) => ({ id, name, team, c, m, x, y, z, a, boost })) });
+    r.players.forEach(p => p.ws?.readyState === 1 && p.ws.send(msg));
   }
 }, 1000 / 60);
 server.listen(process.env.PORT || 3000, () => console.log('Turbo Balón en marcha'));
