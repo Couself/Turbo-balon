@@ -1,85 +1,152 @@
 <!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Turbo Balón</title>
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,500;0,700;1,900&display=swap" rel="stylesheet">
 <style>
-body{margin:0;overflow:hidden;background:#14213d;color:#fff;font:16px system-ui,sans-serif;touch-action:none}
-#hud{position:fixed;top:12px;width:100%;text-align:center;font-size:28px;font-weight:800}
-#boost{position:fixed;right:16px;bottom:16px;font-size:36px;font-weight:800;color:#ffd166}
-#menu{position:fixed;inset:0;display:grid;place-content:center;gap:10px;background:#14213d;text-align:center}
-input,button{font:inherit;padding:10px;border-radius:6px;border:0}
-#pad{position:fixed;bottom:70px;width:100%;display:none;justify-content:space-between}
-#pad button{width:58px;height:58px;margin:3px;opacity:.7;user-select:none}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;height:100vh;overflow:hidden;background:radial-gradient(circle at 30% 60%,#2b4590,#101a3a 65%);color:#f4f7ff;font:500 16px "Exo 2",system-ui,sans-serif}
+canvas{position:fixed;inset:0}
+h1{position:fixed;left:5vw;top:3vh;margin:0;font:italic 900 clamp(40px,7vw,96px)/.9 "Exo 2",system-ui;text-shadow:4px 4px 0 #ff7a29,-3px -2px 0 #2ec4ff;pointer-events:none}
+#panel{position:fixed;right:4vw;top:4vh;bottom:4vh;width:min(400px,92vw);overflow:auto;display:flex;flex-direction:column;justify-content:safe center;gap:10px}
+input,button{font:inherit;border:2px solid #ffffff22;border-radius:8px;background:#ffffff14;color:inherit;padding:11px 14px;min-width:0}
+button{cursor:pointer;font-weight:700}button:hover,.on{border-color:#ffd166}
+.big{font:italic 900 28px "Exo 2",system-ui;text-align:left;transform:skewX(-6deg);background:#101a3acc;padding:14px 22px;flex:none}
+.big.on{background:#ffd166;color:#101a3a}
+.sub{display:flex;flex-direction:column;gap:10px;background:#101a3acc;border-radius:10px;padding:14px;flex:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+.sw{height:40px;flex:0 0 40px;padding:0;border-width:3px}
+#msg{margin:0;color:#ffd166;min-height:1.4em}
+#hud{position:fixed;top:12px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#101a3acc;padding:8px 18px;border-radius:30px;font-size:22px;font-weight:700}
+#room,#leave{position:fixed;top:66px;left:12px}#leave{left:auto;right:12px}
+#bar{position:fixed;right:16px;bottom:16px;width:180px;height:14px;background:#0008;border-radius:8px;overflow:hidden}#bar i{display:block;height:100%;background:#ffd166}
+#pad{position:fixed;bottom:44px;width:100%;display:none;justify-content:space-between;padding:0 6px;touch-action:none}
+#pad button{width:56px;height:56px;margin:2px;padding:0;user-select:none;background:#101a3a99}
 @media(pointer:coarse){#pad{display:flex}}
+@media(max-width:700px){h1{font-size:40px}#panel{top:42vh;bottom:8px;justify-content:flex-start}}
 </style>
-<div id="hud"></div><div id="boost"></div>
-<div id="pad"><div><button data-k="KeyA">◀</button><button data-k="KeyD">▶</button></div><div><button data-k="KeyS">▼</button><button data-k="KeyW">▲</button><button data-k="Space">Salto</button><button data-k="ShiftLeft">Turbo</button></div></div>
-<div id="menu"><h1>Turbo Balón</h1><input id="name" placeholder="Tu nombre" maxlength="12"><input id="room" placeholder="Sala (vacío = pública)" maxlength="20"><button id="play">Jugar</button><small>WASD o flechas, espacio para saltar, Shift para turbo</small></div>
+<div id="menu"><h1>Turbo<br>Balón</h1><div id="panel">
+<input id="name" maxlength="12" placeholder="Tu nombre">
+<button class="big" data-s="sPlay">Jugar</button>
+<div class="sub" id="sPlay" hidden><button id="create">Crear sala</button>
+<div class="row"><input id="code" maxlength="5" placeholder="Código" autocomplete="off"><button id="join">Unirse a sala</button></div>
+<div class="row"><span>Con bots</span><button data-n="1">1 vs 1</button><button data-n="2">2 vs 2</button><button data-n="3">3 vs 3</button></div></div>
+<button class="big" data-s="sGar">Garaje</button>
+<div class="sub" id="sGar" hidden><div class="row" id="models"></div><div class="row" id="colors"></div><small>El techo del coche muestra tu equipo.</small></div>
+<button class="big" data-s="sHelp">Cómo jugar</button>
+<div class="sub" id="sHelp" hidden>WASD o flechas para conducir, espacio para saltar y Shift para el turbo. Mete el balón en la portería rival.</div>
+<p id="msg" role="status"></p></div></div>
+<div id="game" hidden><div id="hud"></div><button id="room"></button><button id="leave">Salir</button><div id="bar"><i id="boost"></i></div>
+<div id="pad"><div><button data-k="KeyA">◀</button><button data-k="KeyD">▶</button></div><div><button data-k="KeyS">▼</button><button data-k="KeyW">▲</button><button data-k="Space">Salto</button><button data-k="ShiftLeft">Turbo</button></div></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const $ = i => document.getElementById(i), T = THREE, COL = [0x2ec4ff, 0xff7a29];
-const scene = new T.Scene(), cam = new T.PerspectiveCamera(70, 1, 0.1, 500), ren = new T.WebGLRenderer({ antialias: true });
-document.body.prepend(ren.domElement);
-const resize = () => { ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); };
-onresize = resize; resize();
-scene.add(new T.HemisphereLight(0xffffff, 0x334466, 1));
-function box(w, h, d, c, x, y, z, parent = scene, o = 1) {
-  const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshLambertMaterial({ color: c, transparent: o < 1, opacity: o }));
+const $ = i => document.getElementById(i), T = THREE, all = s => document.querySelectorAll(s);
+const PAINT = [0x2ec4ff, 0xff7a29, 0xef476f, 0x8ac926, 0x9b5de5, 0xf4f7ff], TEAM = [0x2ec4ff, 0xff7a29];
+let me, ws, state, my = { name: '', c: 0, m: 0 };
+try { Object.assign(my, JSON.parse(localStorage.tb)); } catch {}
+const save = () => { try { localStorage.tb = JSON.stringify(my); } catch {} };
+const ren = new T.WebGLRenderer({ antialias: true, alpha: true }); document.body.prepend(ren.domElement);
+const scene = new T.Scene(), show = new T.Scene(), cam = new T.PerspectiveCamera(70, 1, 0.1, 500), pcam = new T.PerspectiveCamera(40, 1, 0.1, 100);
+for (const s of [scene, show]) { s.add(new T.HemisphereLight(0xffffff, 0x334466, 0.9)); const l = new T.DirectionalLight(0xffffff, 0.4); l.position.set(5, 10, 7); s.add(l); }
+function add(geo, color, x, y, z, parent = scene, o = 1) {
+  const m = new T.Mesh(geo, new T.MeshLambertMaterial({ color, transparent: o < 1, opacity: o }));
   m.position.set(x, y, z); parent.add(m); return m;
 }
+const box = (w, h, d, ...r) => add(new T.BoxGeometry(w, h, d), ...r);
 box(60, 1, 90, 0x2a9d5c, 0, -0.5, 0); box(60, 0.05, 0.5, 0xffffff, 0, 0.03, 0);
 for (const s of [-1, 1]) {
   box(0.5, 4, 90, 0x8899bb, s * 30.2, 2, 0, scene, 0.35);
-  const c = COL[s < 0 ? 0 : 1];
+  const c = TEAM[s < 0 ? 0 : 1];
   for (const x of [-1, 1]) { box(20, 4, 0.5, c, x * 20, 2, s * 45.2, scene, 0.35); box(0.6, 8, 0.6, c, x * 10, 4, s * 45); }
   box(20.6, 0.6, 0.6, c, 0, 8, s * 45); box(20, 8, 0.3, c, 0, 4, s * 50, scene, 0.3);
 }
-const ball = new T.Mesh(new T.IcosahedronGeometry(2, 1), new T.MeshLambertMaterial({ color: 0xffffff, flatShading: true }));
-scene.add(ball);
-function makeCar(team) {
-  const g = new T.Group();
-  box(2.2, 0.8, 3.6, COL[team], 0, 0.8, 0, g); box(1.8, 0.7, 1.6, 0x14213d, 0, 1.5, -0.4, g);
-  for (const x of [-1.2, 1.2]) for (const z of [-1.2, 1.2]) box(0.5, 0.9, 0.9, 0x111111, x, 0.45, z, g);
-  scene.add(g); return g;
+const ball = add(new T.IcosahedronGeometry(2, 1), 0xffffff, 0, 2, 0); ball.material.flatShading = true;
+function makeCar(m, c, team) {
+  const g = new T.Group(), [w, h, l, r] = [[2.2, 0.8, 3.6, 0.5], [2.3, 0.5, 4, 0.45], [2.4, 1, 3.4, 0.75]][m], top = r + h;
+  box(w, h, l, PAINT[c], 0, r + h / 2, 0, g);
+  box(1.7, 0.65, 1.6, 0x14213d, 0, top + 0.32, -0.3, g);
+  box(1.75, 0.15, 1.65, team === undefined ? PAINT[c] : TEAM[team], 0, top + 0.72, -0.3, g);
+  for (const x of [-1, 1]) {
+    box(0.45, 0.2, 0.1, 0xffffcc, x * 0.7, r + h / 2, l / 2 + 0.03, g);
+    for (const z of [-1, 1]) add(new T.CylinderGeometry(r, r, 0.55, 14), 0x111111, x * w / 2, r, z * l * 0.33, g).rotation.z = Math.PI / 2;
+    if (m === 1) box(0.15, 0.7, 0.3, 0x111111, x * 0.8, top + 0.3, -1.7, g);
+  }
+  if (m === 1) box(w + 0.3, 0.15, 0.8, PAINT[c], 0, top + 0.7, -1.8, g);
+  return g;
 }
-const keys = {}, cars = new Map(); let ws, state, me;
+add(new T.CylinderGeometry(3.3, 3.6, 0.4, 48), 0x1d2d63, 0, -0.2, 0, show);
+add(new T.TorusGeometry(3.3, 0.07, 8, 64), 0xffd166, 0, 0.02, 0, show).rotation.x = Math.PI / 2;
+let mine;
+function garage() {
+  if (mine) show.remove(mine);
+  mine = makeCar(my.m, my.c); mine.rotation.y = 0.7; show.add(mine); save();
+  all('[data-m]').forEach(b => b.classList.toggle('on', +b.dataset.m === my.m));
+  all('[data-c]').forEach(b => b.classList.toggle('on', +b.dataset.c === my.c));
+}
+['Clásico', 'Deportivo', 'Todoterreno'].forEach((n, i) => { const b = document.createElement('button'); b.textContent = n; b.dataset.m = i; b.onclick = () => { my.m = i; garage(); }; $('models').append(b); });
+PAINT.forEach((c, i) => { const b = document.createElement('button'); b.className = 'sw'; b.style.background = '#' + c.toString(16).padStart(6, '0'); b.dataset.c = i; b.ariaLabel = 'Color ' + (i + 1); b.onclick = () => { my.c = i; garage(); }; $('colors').append(b); });
+garage();
+$('name').value = my.name; $('name').oninput = e => { my.name = e.target.value; save(); };
+all('.big').forEach(b => b.onclick = () => {
+  const open = $(b.dataset.s).hidden;
+  all('.big').forEach(o => { $(o.dataset.s).hidden = true; o.classList.remove('on'); });
+  $(b.dataset.s).hidden = !open; b.classList.toggle('on', open);
+});
+const cars = new Map(), keys = {};
+function menu(text = '') {
+  if (ws) { ws.onclose = null; ws.close(); ws = null; }
+  state = null; cars.forEach(c => scene.remove(c)); cars.clear();
+  $('menu').hidden = false; $('game').hidden = true; $('msg').textContent = text;
+}
+function connect(modo, extra = {}) {
+  menu('Conectando…');
+  const q = new URLSearchParams({ modo, nombre: my.name || 'Piloto', color: my.c, modelo: my.m, ...extra });
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/?' + q);
+  ws.onmessage = e => {
+    const d = JSON.parse(e.data);
+    if (!d.id) { state = d; return; }
+    me = d.id; document.activeElement.blur(); $('menu').hidden = true; $('game').hidden = false; $('hud').textContent = '';
+    $('room').hidden = d.bots; $('room').textContent = 'Código: ' + d.code + ' (copiar)'; $('room').dataset.code = d.code;
+  };
+  ws.onclose = e => menu(e.code === 4000 ? 'La sala está llena.' : e.code === 4001 ? 'No hay ninguna sala con ese código. Revísalo.' : 'Se ha perdido la conexión. Vuelve a intentarlo.');
+}
+$('create').onclick = () => connect('crear');
+const join = () => { const codigo = $('code').value.trim().toUpperCase(); codigo ? connect('unir', { codigo }) : $('msg').textContent = 'Escribe el código de la sala.'; };
+$('join').onclick = join; $('code').onkeydown = e => e.key === 'Enter' && join();
+all('[data-n]').forEach(b => b.onclick = () => connect('bots', { n: b.dataset.n }));
+$('leave').onclick = () => menu();
+$('room').onclick = e => { navigator.clipboard?.writeText(e.target.dataset.code).catch(() => {}); e.target.blur(); };
 const alias = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD', ShiftRight: 'ShiftLeft' };
-function set(code, v) { keys[alias[code] || code] = v; }
-addEventListener('keydown', e => { if (e.target.tagName !== 'INPUT') { set(e.code, 1); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); } });
+const set = (code, v) => keys[alias[code] || code] = v;
+addEventListener('keydown', e => { if (e.target.tagName !== 'INPUT') { set(e.code, 1); if (state && (e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault(); } });
 addEventListener('keyup', e => set(e.code, 0));
 addEventListener('blur', () => Object.keys(keys).forEach(k => keys[k] = 0));
-document.querySelectorAll('#pad button').forEach(b => {
-  b.onpointerdown = () => set(b.dataset.k, 1);
-  b.onpointerup = b.onpointercancel = b.onpointerleave = () => set(b.dataset.k, 0);
-});
-$('play').onclick = () => {
-  $('play').blur();
-  const q = new URLSearchParams({ nombre: $('name').value, sala: $('room').value });
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/?' + q);
-  ws.onmessage = e => { const d = JSON.parse(e.data); if (d.id) { me = d.id; $('menu').style.display = 'none'; } else state = d; };
-  ws.onclose = e => { $('menu').style.display = 'grid'; $('hud').textContent = ''; state = null; alert(e.code === 4000 ? 'Sala llena. Prueba con otra.' : 'Conexión perdida. Pulsa Jugar para volver.'); };
-};
+all('#pad button').forEach(b => { b.onpointerdown = () => set(b.dataset.k, 1); b.onpointerup = b.onpointercancel = b.onpointerleave = () => set(b.dataset.k, 0); });
 setInterval(() => ws && ws.readyState === 1 && ws.send(JSON.stringify({ gas: (keys.KeyW | 0) - (keys.KeyS | 0), steer: (keys.KeyD | 0) - (keys.KeyA | 0), boost: keys.ShiftLeft, jump: keys.Space })), 33);
-const v = new T.Vector3();
-cam.position.set(0, 30, -60); cam.lookAt(0, 0, 0);
+const resize = () => {
+  ren.setSize(innerWidth, innerHeight); cam.aspect = pcam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); pcam.updateProjectionMatrix();
+  const narrow = innerWidth <= 700; pcam.position.set(0, 5, narrow ? 17 : 12); pcam.lookAt(narrow ? 0 : 3.2, narrow ? -2.5 : 0.8, 0);
+};
+onresize = resize; resize();
+const v = new T.Vector3(), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 (function draw() {
   requestAnimationFrame(draw);
-  if (state) {
-    ball.position.lerp(v.set(state.b.x, state.b.y, state.b.z), 0.5);
-    ball.rotation.x += state.b.vz * 0.008; ball.rotation.z -= state.b.vx * 0.008;
-    const seen = new Set();
-    for (const p of state.p) {
-      seen.add(p.id);
-      let c = cars.get(p.id); if (!c) cars.set(p.id, c = makeCar(p.team));
-      c.position.lerp(v.set(p.x, p.y, p.z), 0.5); c.rotation.y = p.a;
-      if (p.id === me) {
-        const dir = v.set(ball.position.x - c.position.x, 0, ball.position.z - c.position.z).normalize();
-        cam.position.lerp(new T.Vector3(c.position.x - dir.x * 13, c.position.y + 7, c.position.z - dir.z * 13), 0.1);
-        cam.lookAt(c.position.x + dir.x * 8, 2 + ball.position.y * 0.3, c.position.z + dir.z * 8);
-        $('boost').textContent = 'Turbo ' + Math.round(p.boost);
-      }
+  if (!state) { if (!still) mine.rotation.y += 0.005; ren.render(show, pcam); return; }
+  ball.position.lerp(v.set(state.b.x, state.b.y, state.b.z), 0.5);
+  ball.rotation.x += state.b.vz * 0.008; ball.rotation.z -= state.b.vx * 0.008;
+  const seen = new Set();
+  for (const p of state.p) {
+    seen.add(p.id);
+    let c = cars.get(p.id);
+    if (!c) { cars.set(p.id, c = makeCar(p.m, p.c, p.team)); c.position.set(p.x, p.y, p.z); scene.add(c); }
+    c.position.lerp(v.set(p.x, p.y, p.z), 0.5); c.rotation.y = p.a;
+    if (p.id === me) {
+      const d = v.set(ball.position.x - c.position.x, 0, ball.position.z - c.position.z).normalize();
+      cam.position.lerp(new T.Vector3(c.position.x - d.x * 13, c.position.y + 7, c.position.z - d.z * 13), 0.1);
+      cam.lookAt(c.position.x + d.x * 8, 2 + ball.position.y * 0.3, c.position.z + d.z * 8);
+      $('boost').style.width = p.boost + '%';
     }
-    cars.forEach((c, id) => { if (!seen.has(id)) { scene.remove(c); cars.delete(id); } });
-    const t = Math.ceil(state.t);
-    $('hud').textContent = `Azul ${state.s[0]}   ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}   ${state.s[1]} Naranja` + (state.g ? (t ? '  ¡Gol!' : '  Final') : '');
   }
+  cars.forEach((c, id) => { if (!seen.has(id)) { scene.remove(c); cars.delete(id); } });
+  const t = Math.ceil(state.t);
+  $('hud').textContent = `Azul ${state.s[0]}   ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}   ${state.s[1]} Naranja` + (state.g ? (t ? '  ¡Gol!' : '  Final') : '');
   ren.render(scene, cam);
 })();
 </script></html>
