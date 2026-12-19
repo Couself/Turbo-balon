@@ -1,6 +1,7 @@
 const express = require('express'), http = require('http'), { WebSocketServer } = require('ws');
 const app = express(); app.use(express.static(__dirname + '/public'));
 const server = http.createServer(app);
+app.get('/salas', (req, res) => res.json([...rooms].filter(([, r]) => r.pub && r.phase === 'lobby' && r.players.size < 6).map(([c, r]) => ({ c, n: r.players.size, h: r.players.get(r.host)?.name || 'Sala' }))));
 const wss = new WebSocketServer({ server, maxPayload: 512 });
 const W = 42, L = 63, GW = 14, GH = 10, BR = 2, CR = 1.6, DT = 1 / 60, rooms = new Map();
 let nextId = 1;
@@ -27,7 +28,7 @@ function step(r) {
     const k = p.input, fx = Math.sin(p.a), fz = Math.cos(p.a), air = p.y > 0, ex = t => Math.exp(-t * DT);
     p.sg += (k.gas - p.sg) * Math.min(1, 7 * DT); p.ss += (k.steer - p.ss) * Math.min(1, 9 * DT);
     let f = p.vx * fx + p.vz * fz, s = p.vx * fz - p.vz * fx;
-    const boosting = k.boost && p.boost > 0;
+    const boosting = k.boost && p.boost > 0; p.bo = boosting;
     if (!air) {
       f += p.sg * 34 * DT; s *= ex(boosting ? 4 : 7); f *= ex(0.4 + 1.4 * (1 - Math.abs(p.sg)));
       p.a -= p.ss * 2.9 / (1 + Math.abs(f) / 28) * DT * clamp(f / 8, -1, 1);
@@ -95,13 +96,13 @@ wss.on('connection', (ws, req) => {
     if (!r || r.bots) return ws.close(4001, 'no existe');
   } else {
     do code = Array.from({ length: 5 }, () => ABC[Math.random() * ABC.length | 0]).join(''); while (rooms.has(code));
-    r = { players: new Map(), score: [0, 0], time: 300, pause: 0, bots: mode === 'bots', phase: mode === 'bots' ? 'vs' : 'lobby', pre: 3 }; kickoff(r); rooms.set(code, r);
+    r = { players: new Map(), score: [0, 0], time: 300, pause: 0, bots: mode === 'bots', phase: mode === 'bots' ? 'vs' : 'lobby', pre: 3, pub: q.get('publica') === '1' }; kickoff(r); rooms.set(code, r);
   }
   if (r.players.size >= 6) return ws.close(4000, 'llena');
-  const p = addPlayer(r, { ws, name: (q.get('nombre') || 'Piloto').slice(0, 12), c: num('color', 5), m: num('modelo', 2) });
+  const p = addPlayer(r, { ws, name: (q.get('nombre') || 'Piloto').slice(0, 12), c: num('color', 9), m: num('modelo', 2), w: num('rueda', 5), d: num('franja', 6), t: num('estela', 5) });
   if (!r.host) r.host = p.id;
   if (r.bots) {
-    for (let i = 1; i < (num('n', 3) || 1) * 2; i++) addPlayer(r, { bot: true, name: 'Bot ' + i, c: i % 6, m: i % 3 });
+    for (let i = 1; i < (num('n', 3) || 1) * 2; i++) addPlayer(r, { bot: true, name: 'Bot ' + i, c: i * 3 % 10, m: i % 3, w: i % 6, d: i % 7, t: i % 6 });
     kickoff(r);
   }
   ws.send(JSON.stringify({ id: p.id, code, bots: r.bots }));
@@ -116,7 +117,7 @@ setInterval(() => {
   for (const r of rooms.values()) {
     if (r.phase === 'play') think(r); step(r);
     if (tick % 2) continue;
-    const msg = JSON.stringify({ b: r.ball, s: r.score, t: r.time, g: r.pause > 0, ph: r.phase, cd: Math.ceil(Math.max(r.pre, 0)), h: r.host, p: [...r.players.values()].map(({ id, name, team, c, m, x, y, z, a, boost, ss, vx, vy, vz }) => ({ id, name, team, c, m, x, y, z, a, boost, ss, vx, vy, vz })) }, (k, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v);
+    const msg = JSON.stringify({ b: r.ball, s: r.score, t: r.time, g: r.pause > 0, ph: r.phase, cd: Math.ceil(Math.max(r.pre, 0)), h: r.host, p: [...r.players.values()].map(({ id, name, team, c, m, w, d, t, bo, x, y, z, a, boost, ss, vx, vy, vz }) => ({ id, name, team, c, m, w, d, t, bo, x, y, z, a, boost, ss, vx, vy, vz })) }, (k, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v);
     r.players.forEach(p => p.ws?.readyState === 1 && p.ws.send(msg));
   }
 }, 1000 / 60);
